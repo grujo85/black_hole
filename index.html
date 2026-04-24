@@ -2,24 +2,24 @@
 <html lang="sr">
 <head>
     <meta charset="UTF-8">
-    <title>Relativistička Simulacija Crne Rupe (Shader Based)</title>
+    <title>Relativistička Simulacija Crne Rupe</title>
     <style>
         body { margin: 0; overflow: hidden; background: #000; color: #eee; font-family: monospace; }
         canvas { display: block; }
         #overlay {
             position: absolute; bottom: 20px; left: 20px;
-            background: rgba(0,0,0,0.8); padding: 10px; border: 1px solid #444;
-            pointer-events: none; max-width: 400px;
+            background: rgba(0,0,0,0.8); padding: 15px; border: 1px solid #444;
+            pointer-events: none; border-radius: 8px;
         }
         .highlight { color: #ffcc00; }
     </style>
 </head>
 <body>
     <div id="overlay">
-        <h3>NAUČNA VIZUELIZACIJA</h3>
-        <p><span class="highlight">> Metrika:</span> Schwarzschild (Aproksimacija)</p>
-        <p><span class="highlight">> Efekti:</span> Gravitaciono sočivo, Volumetrijski disk, Relativističko pojačanje</p>
-        <p><span class="highlight">> Kontrola:</span> Miš za rotaciju kamere</p>
+        <h3>CRNA RUPA v2.0</h3>
+        <p><span class="highlight">> Noise:</span> Proceduralni Akrecioni Disk</p>
+        <p><span class="highlight">> Fizika:</span> Doppler & Relativistic Beaming</p>
+        <p><span class="highlight">> Kontrola:</span> Klikni i vuci mišem</p>
     </div>
 
     <script type="importmap">
@@ -45,26 +45,28 @@
         varying vec2 vUv;
 
         #define MAX_STEPS 256
-        #define MIN_DIST 0.01
-        #define MAX_DIST 100.0
         #define PI 3.14159265359
 
-        // Fizika crne rupe
-        const float RS = 2.0; // Schwarzschild radius
+        const float RS = 2.0; 
         const float DISK_MIN = 4.0;
         const float DISK_MAX = 12.0;
 
-        // Funkcija za zvezdanu pozadinu
-        vec3 getStars(vec3 dir) {
-            float n = fract(sin(dot(dir.xyz ,vec3(12.9898,78.233,45.164))) * 43758.5453);
-            if (n > 0.999) {
-                float intensity = pow(n * 10.0 - 9.0, 5.0);
-                return vec3(intensity);
-            }
-            return vec3(0.0);
+        float hash(float n) { return fract(sin(n) * 43758.5453123); }
+        
+        float noise(vec2 x) {
+            vec2 p = floor(x);
+            vec2 f = fract(x);
+            f = f*f*(3.0-2.0*f);
+            float n = p.x + p.y*57.0;
+            return mix(mix(hash(n+0.0), hash(n+1.0), f.x),
+                       mix(hash(n+57.0), hash(n+58.0), f.x), f.y);
         }
 
-        // Rotacija kamere mišem
+        vec3 getStars(vec3 dir) {
+            float n = fract(sin(dot(dir.xyz ,vec3(12.9898,78.233,45.164))) * 43758.5453);
+            return (n > 0.998) ? vec3(pow(n * 10.0 - 9.0, 5.0)) : vec3(0.0);
+        }
+
         mat3 rotateY(float theta) {
             float c = cos(theta); float s = sin(theta);
             return mat3(c, 0, s, 0, 1, 0, -s, 0, c);
@@ -78,121 +80,87 @@
             vec2 uv = vUv * 2.0 - 1.0;
             uv.x *= resolution.x / resolution.y;
 
-            // Postavka kamere
-            vec3 ro = vec3(0.0, 2.0, 30.0); // Pozicija
-            vec3 rd = normalize(vec3(uv, -2.0)); // Smer zraka
+            vec3 ro = vec3(0.0, 2.0, 25.0); 
+            vec3 rd = normalize(vec3(uv, -2.0)); 
 
-            // Rotacija kamere na osnovu miša
             mat3 rot = rotateY(mouse.x * PI * 2.0) * rotateX(mouse.y * PI);
             ro = rot * ro;
             rd = rot * rd;
 
             vec3 color = vec3(0.0);
-            float t = 0.0;
-            
             vec3 p = ro;
-            vec3 vel = rd; // Brzina svetlosti (početna)
-            vec3 acc = vec3(0.0);
+            vec3 vel = rd; 
 
             float diskAlpha = 0.0;
             vec3 diskColor = vec3(0.0);
 
-            // RAY MARCHING U ZAKRIVLJENOM PROSTORU
             for (int i = 0; i < MAX_STEPS; i++) {
                 float r2 = dot(p, p);
                 float r = sqrt(r2);
 
-                if (r < RS * 1.01) { // Upadanje u horizont događaja
-                    color = vec3(0.0); 
-                    break;
-                }
-                if (r > MAX_DIST) { // Odlazak u beskonačnost
-                    color = getStars(vel);
-                    break;
-                }
+                if (r < RS * 1.01) { break; }
+                if (r > 60.0) { color = getStars(vel); break; }
 
-                // AJNŠTAJNOVA GRAVITACIONA SILA (Uprošćena za shader)
-                // F = -G*M*c^2 / r^3 * (3 * (L^2) / r^2)
-                // Zakrivljuje putanju svetlosti ka centru
-                acc = -1.5 * RS * p / (r2 * r);
-                vel += acc * 0.1; // Integracija brzine
-                vel = normalize(vel); // Svetlost uvek ide brzinom c
-                p += vel * 0.1; // Integracija pozicije
+                vec3 acc = -1.5 * RS * p / (r2 * r);
+                vel += acc * 0.15; 
+                vel = normalize(vel);
+                p += vel * 0.15;
 
-                // ISPITIVANJE AKRECIONOG DISKA
-                if (p.y > -0.1 && p.y < 0.1) { // Presek sa ravni diska
-                    float pr = sqrt(p.x*p.x + p.z*p.z);
+                if (abs(p.y) < 0.1) {
+                    float pr = length(p.xz);
                     if (pr > DISK_MIN && pr < DISK_MAX) {
-                        
-                        // Volumetrijska gustina
-                        float d = 1.0 - (pr - DISK_MIN) / (DISK_MAX - DISK_MIN);
-                        d = pow(d, 2.0);
+                        float phi = atan(p.z, p.x);
+                        float n = noise(vec2(pr * 2.0, phi * 5.0 - time * 0.5));
+                        float d = (1.0 - (pr - DISK_MIN) / (DISK_MAX - DISK_MIN)) * n;
 
-                        // RELATIVISTIČKI EFEKTI (Dopler i Beaming)
-                        // Čestice rotiraju, strana koja prilazi je vrelija
-                        float angle = atan(p.z, p.x);
                         float orbitalVel = sqrt(RS / (2.0 * pr));
-                        // Projekcija brzine na smer gledanja
                         vec3 viewDir = normalize(ro - p);
                         vec3 orbDir = normalize(vec3(-p.z, 0.0, p.x));
                         float dopler = dot(orbDir, viewDir);
 
-                        // Boja na osnovu temperature (Doplerov pomeraj)
-                        vec3 cold = vec3(0.8, 0.1, 0.0); // Crvena
-                        vec3 hot = vec3(1.0, 0.9, 0.5);   // Žuta/Bela
+                        vec3 cold = vec3(0.8, 0.2, 0.0);
+                        vec3 hot = vec3(1.0, 0.9, 0.6);
                         vec3 current_color = mix(cold, hot, dopler * 0.5 + 0.5);
                         
-                        // Pojačanje sjaja na strani koja prilazi
-                        float beaming = pow(1.0 + dopler * orbitalVel, 4.0);
+                        float beaming = pow(1.0 + dopler * orbitalVel, 3.0);
                         
-                        diskColor += current_color * d * beaming * 0.15;
-                        diskAlpha += d * 0.15;
-
-                        if (diskAlpha > 0.95) break; // Optimizacija: disk je neprovidan
+                        diskColor += current_color * d * beaming * 0.2;
+                        diskAlpha += d * 0.2;
+                        if (diskAlpha > 0.98) break;
                     }
                 }
             }
 
-            // Finalno mešanje boje diska i pozadine
             color = mix(color, diskColor, min(diskAlpha, 1.0));
-            
-            // Dodavanje Bloom efekta (prost "sjaj" direktno u šejderu)
-            color += diskColor * diskAlpha * 0.5;
-
-            gl_FragColor = vec4(color, 1.0);
+            color += diskColor * 0.4; 
+            gl_FragColor = vec4(pow(color, vec3(0.8)), 1.0);
         }
     </script>
 
     <script type="module">
         import * as THREE from 'three';
 
-        // Osnovna postavka Three.js da bi se renderovao Shader na celom ekranu
         const scene = new THREE.Scene();
         const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-        
-        const renderer = new THREE.WebGLRenderer({ antialias: false }); // Antialias nije potreban za shader
+        const renderer = new THREE.WebGLRenderer();
         renderer.setSize(window.innerWidth, window.innerHeight);
         document.body.appendChild(renderer.domElement);
 
-        // Definisanje Uniform-a (promenljivih koje šaljemo iz JS-a u Shader)
         const uniforms = {
-            time: { value: 1.0 },
-            resolution: { value: new THREE.Vector2() },
-            mouse: { value: new THREE.Vector2(0.5, 0.2) } // Početna pozicija kamere
+            time: { value: 0.0 },
+            resolution: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) },
+            mouse: { value: new THREE.Vector2(0.5, 0.2) }
         };
 
-        // Kreiranje Shader materijala
         const material = new THREE.ShaderMaterial({
             uniforms: uniforms,
             vertexShader: document.getElementById('vertexShader').textContent,
             fragmentShader: document.getElementById('fragmentShader').textContent
         });
 
-        // Kvadrat koji prekriva ceo ekran na kome se crta shader
         const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
         scene.add(mesh);
 
-        // Kontrola mišem (ručna implementacija jer OrbitControls ne rade sa orthographic shaderom)
         let isMouseDown = false;
         window.addEventListener('mousedown', () => isMouseDown = true);
         window.addEventListener('mouseup', () => isMouseDown = false);
@@ -203,21 +171,18 @@
             }
         });
 
-        function animate() {
+        function animate(t) {
             requestAnimationFrame(animate);
-            uniforms.time.value += 0.05;
+            uniforms.time.value = t * 0.001; // Slanje vremena u shader
             renderer.render(scene, camera);
         }
 
-        function onWindowResize() {
+        window.addEventListener('resize', () => {
             renderer.setSize(window.innerWidth, window.innerHeight);
-            uniforms.resolution.value.x = renderer.domElement.width;
-            uniforms.resolution.value.y = renderer.domElement.height;
-        }
+            uniforms.resolution.value.set(window.innerWidth, window.innerHeight);
+        });
 
-        window.addEventListener('resize', onWindowResize);
-        onWindowResize(); // Inicijalni poziv
-        animate();
+        animate(0);
     </script>
 </body>
 </html>
